@@ -64,11 +64,8 @@ const MAP_STYLES = {
   street: {
     providers: [
       {
-        name: 'OpenStreetMap',
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        options: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
-      },
-      {
+        // CARTO primeiro: o tile server do OSM bloqueia apps no preview
+        // (política de uso dos servidores voluntários — http://osm.wiki/Blocked)
         name: 'CARTO',
         url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
         options: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap' },
@@ -77,6 +74,11 @@ const MAP_STYLES = {
         name: 'Esri',
         url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
         options: { maxZoom: 19, attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap' },
+      },
+      {
+        name: 'OpenStreetMap',
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        options: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
       },
     ],
   },
