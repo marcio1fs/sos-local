@@ -133,10 +133,71 @@ window.__smoke = (async () => {
     if (state.sim) throw new Error('sim não parou');
   });
 
-  // 10) fora do raio não há alerta (ponto ~5,5 km ao norte do centro, longe de toda zona)
+  // 10) internacionalização, país e mapa local
+  t('idioma EN troca a interface', () => {
+    const sel = document.getElementById('langSelect');
+    sel.value = 'en';
+    sel.dispatchEvent(new window.Event('change'));
+    const head = document.querySelector('[data-i18n="sources_head"]').textContent;
+    if (!head.includes('Official sources')) throw new Error('sources_head=' + head);
+    const msg = document.querySelector('#alertOverlay .alert-msg').textContent;
+    if (!/move away/i.test(msg)) throw new Error('alert_msg=' + msg);
+    if (document.documentElement.lang !== 'en') throw new Error('lang attr=' + document.documentElement.lang);
+  });
+  t('idioma ES troca a interface', () => {
+    const sel = document.getElementById('langSelect');
+    sel.value = 'es';
+    sel.dispatchEvent(new window.Event('change'));
+    const head = document.querySelector('[data-i18n="sources_head"]').textContent;
+    if (!head.includes('Fuentes oficiales')) throw new Error(head);
+    const tab = document.querySelector('.tab[data-tab="ajustes"]').textContent;
+    if (!tab.includes('Ajustes')) throw new Error('tab=' + tab);
+  });
+  t('país altera números de emergência', () => {
+    const sel = document.getElementById('countrySelect');
+    sel.value = 'US';
+    sel.dispatchEvent(new window.Event('change'));
+    const html = document.getElementById('sosCalls').innerHTML;
+    if (!html.includes('911')) throw new Error('sem 911: ' + html.slice(0, 60));
+    if (!document.getElementById('emergInfo').textContent.includes('911')) throw new Error('emergInfo');
+    sel.value = 'FR';
+    sel.dispatchEvent(new window.Event('change'));
+    if (!document.getElementById('sosCalls').innerHTML.includes('17')) throw new Error('FR sem 17');
+    if (!document.getElementById('sosMiniCalls').innerHTML.includes('18')) throw new Error('FR sem 18');
+    sel.value = 'BR';
+    sel.dispatchEvent(new window.Event('change'));
+    if (!document.getElementById('sosCalls').innerHTML.includes('190')) throw new Error('BR sem 190');
+  });
+  t('fontes oficiais renderizam por país', () => {
+    const n = document.querySelectorAll('#sourcesList li').length;
+    if (n < 3) throw new Error('n=' + n);
+    const txt = document.getElementById('sourcesList').textContent;
+    if (!txt.includes('Defesa Civil')) throw new Error('BR sem Defesa Civil: ' + txt.slice(0, 80));
+  });
+  t('mapa local alterna satélite e volta à rua', () => {
+    const sel = document.getElementById('basemapSelect');
+    sel.value = 'satellite';
+    sel.dispatchEvent(new window.Event('change'));
+    if (state.basemap !== 'satellite') throw new Error('basemap=' + state.basemap);
+    sel.value = 'street';
+    sel.dispatchEvent(new window.Event('change'));
+    if (state.basemap !== 'street') throw new Error('street falhou');
+  });
+  t('volta para PT-BR', () => {
+    const sel = document.getElementById('langSelect');
+    sel.value = 'pt';
+    sel.dispatchEvent(new window.Event('change'));
+    const head = document.querySelector('[data-i18n="sources_head"]').textContent;
+    if (!head.includes('Fontes oficiais')) throw new Error(head);
+    const msg = document.querySelector('#alertOverlay .alert-msg').textContent;
+    if (!/se afaste/i.test(msg)) throw new Error('msg=' + msg);
+  });
+
+  // 11) fora do raio não há alerta (ponto ~5,5 km ao norte do centro, longe de toda zona)
   t('fora do raio não há alerta', () => {
     if (state.activeAlert) dismissAlert('teste');
-    state.realPos = { lat: DEFAULT_CENTER[0] + 0.05, lng: DEFAULT_CENTER[1], acc: 30, simulated: false };
+    const c = initialCenter();
+    state.realPos = { lat: c[0] + 0.05, lng: c[1], acc: 30, simulated: false };
     applyPosition();
     if (state.activeAlert) throw new Error('alerta indevido');
     if (!document.getElementById('alertOverlay').classList.contains('hidden')) {

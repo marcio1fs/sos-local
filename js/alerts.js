@@ -4,6 +4,12 @@ let ctx = null;
 let sirenTimer = null;
 let mutedUntil = 0;
 let soundOn = true;
+let speechLangCode = 'pt-BR';
+
+/** Idioma do SpeechSynthesis (definido pelo i18n) */
+export function setSpeechLang(code) {
+  speechLangCode = code || 'pt-BR';
+}
 
 /** Precisa ser chamado a partir de um clique do usuário (política de autoplay). */
 export function unlockAudio() {
@@ -86,7 +92,7 @@ export function speak(text) {
   if (!soundOn || isMuted() || !('speechSynthesis' in window)) return;
   try {
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'pt-BR';
+    u.lang = speechLangCode;
     u.rate = 1.05;
     u.volume = 1;
     window.speechSynthesis.cancel();

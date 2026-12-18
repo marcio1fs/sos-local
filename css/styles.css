@@ -492,6 +492,15 @@ input[type="text"]:focus, select:focus { border-color: var(--primary-2); }
   50% { box-shadow: 0 6px 38px rgba(239, 68, 68, 0.75); }
 }
 
+/* marcador de câmera pública */
+.cam-marker {
+  background: transparent !important;
+  border: none !important;
+  font-size: 17px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+}
+
 /* marcador do usuário */
 .me-marker {
   background: #3b82f6;

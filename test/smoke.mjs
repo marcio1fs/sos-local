@@ -15,6 +15,10 @@ const dom = new JSDOM(html, {
 });
 const { window } = dom;
 
+// Determinismo: navegador "brasileiro" → idioma pt e país BR por padrão
+Object.defineProperty(window.navigator, 'language', { value: 'pt-BR', configurable: true });
+Object.defineProperty(window.navigator, 'languages', { value: ['pt-BR'], configurable: true });
+
 const pageErrors = [];
 window.addEventListener('error', (e) => pageErrors.push(String(e.message)));
 
@@ -83,7 +87,7 @@ window.fetch = async (url) => {
 
 // ---- monta o código: leaflet (clássico) + app (ESM → concatenado) + harness ----
 const leafletSrc = readFileSync('vendor/leaflet/leaflet.js', 'utf8');
-const order = ['geo', 'zones', 'alerts', 'routing', 'fall', 'app'];
+const order = ['geo', 'i18n', 'countries', 'zones', 'alerts', 'routing', 'fall', 'app'];
 const appSrc = order.map((n) => readFileSync(`js/${n}.js`, 'utf8')).join('\n;\n');
 const stripped = appSrc
   .replace(/^import[\s\S]*?from\s+'[^']+';\s*$/gm, '')

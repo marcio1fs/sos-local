@@ -4,15 +4,16 @@
 
 import { distanceToZone, haversine, destinationPoint, bearingBetween } from './geo.js';
 import { ZONE_TYPES } from './zones.js';
+import { t, speechLang } from './i18n.js';
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving';
 
 /** Busca endereço → [{name, lat, lng}] */
 export async function geocode(query) {
-  const url = `${NOMINATIM}?format=jsonv2&limit=5&accept-language=pt-BR&q=${encodeURIComponent(query)}`;
+  const url = `${NOMINATIM}?format=jsonv2&limit=5&accept-language=${speechLang()}&q=${encodeURIComponent(query)}`;
   const r = await fetch(url);
-  if (!r.ok) throw new Error('Serviço de busca indisponível');
+  if (!r.ok) throw new Error(t('err_search'));
   const data = await r.json();
   return data.map((x) => ({
     name: x.display_name,
@@ -26,9 +27,9 @@ async function osrmRoute(waypoints) {
   const path = waypoints.map(([la, lo]) => `${lo},${la}`).join(';');
   const url = `${OSRM}/${path}?overview=full&geometries=geojson&alternatives=false&steps=false`;
   const r = await fetch(url);
-  if (!r.ok) throw new Error('Serviço de rota indisponível');
+  if (!r.ok) throw new Error(t('err_route'));
   const j = await r.json();
-  if (j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error('Rota não encontrada');
+  if (j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error(t('err_route_none'));
   const rt = j.routes[0];
   return {
     coords: rt.geometry.coordinates.map(([lo, la]) => [la, lo]),
@@ -102,8 +103,8 @@ export async function findSafeRoute(origin, dest, zones, label = 'Rota segura') 
       /* tenta a próxima */
     }
   }
-  if (best) return { ...best, label: `${label} (parcial)` };
-  throw new Error('Não foi possível calcular a rota (verifique sua conexão)');
+  if (best) return { ...best, label: `${label} (${t('word_partial')})` };
+  throw new Error(t('err_route_calc'));
 }
 
 /**

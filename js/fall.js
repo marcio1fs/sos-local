@@ -2,6 +2,8 @@
 // Algoritmo: queda livre (aceleração < limiar) seguida de impacto (pico > limiar)
 // dentro de 1,5 s. Sensível a limiares configuráveis.
 
+import { t } from './i18n.js';
+
 const SENS = {
   alta:  { free: 0.35, impact: 2.6, cooldown: 5000 },
   media: { free: 0.45, impact: 2.2, cooldown: 4000 },
@@ -49,17 +51,17 @@ export function createFallDetector({ onFall, sensitivity = 'media' }) {
     },
     async enable() {
       if (!('DeviceMotionEvent' in window)) {
-        return { ok: false, reason: 'Este dispositivo não tem acelerômetro.' };
+        return { ok: false, reason: t('fall_no_sensor') };
       }
       // iOS 13+: exige permissão explícita em gesto do usuário
       if (typeof DeviceMotionEvent.requestPermission === 'function') {
         try {
           const p = await DeviceMotionEvent.requestPermission();
           if (p !== 'granted') {
-            return { ok: false, reason: 'Permissão de movimento negada.' };
+            return { ok: false, reason: t('fall_perm_denied') };
           }
         } catch (err) {
-          return { ok: false, reason: 'Permissão de movimento não concedida.' };
+          return { ok: false, reason: t('fall_perm_fail') };
         }
       }
       window.addEventListener('devicemotion', handler);

@@ -33,8 +33,26 @@ python3 -m http.server 8080
    (queda livre + impacto) — o app aguenta 10 s para "Estou bem" e, se não
    responder, aciona o SOS.
 
-Teste automatizado: `npm test` (16 verificações em jsdom: alerta ≤ 1 km,
-rotas, SOS, queda, simulação, IDs de UI).
+Teste automatizado: `npm test` = verificador de i18n (216 chaves × 3 idiomas)
++ **22 verificações em jsdom** (alerta ≤ 1 km, rotas, SOS, queda, simulação,
+troca de idioma/país/mapa, IDs de UI).
+
+## 🌍 Internacionalização (novo)
+
+- **3 idiomas**: Português (Brasil), English, Español — interface completa, toasts,
+  registro de eventos, falha (TTS) e busca de endereços, com seletor em
+  *⚙️ Ajustes → Idioma* (detecção automática pelo navegador, persistida).
+- **11 perfis de país** com **números de emergência locais** e **fontes oficiais
+  governamentais** (polícia, defesa civil, bombeiros, meteorologia):
+  🇧🇷 190/192/193/199 · 🇵🇹 112 · 🇺🇸🇨🇦 911 · 🇲🇽 911 · 🇪🇸 112 · 🇫🇷 17/18/115/112 ·
+  🇩🇪 110/112 · 🇬🇧 999/112 · 🇯🇵 110/119 · 🇦🇺 000/112 · 🇮🇳 112.
+  Ao trocar o país, o centro do mapa e as zonas demo migram para a capital.
+- **Mapa local** (⚙️ Ajustes → Estilo): **Rua** (OpenStreetMap), **Satélite**
+  (Esri World Imagery) e **Terreno** (Esri Topo), com cadeia automática de
+  fallback entre provedores.
+- **Câmeras públicas**: importe GeoJSON de câmeras oficiais (Point com
+  `properties.name`/`properties.url`) — referência: projeto
+  [OSIRIS](https://osirisai.live) (17 mil+ câmeras públicas do mundo).
 
 ## Funcionalidades
 
@@ -45,18 +63,23 @@ rotas, SOS, queda, simulação, IDs de UI).
 | Alerta a ≤ 1.000 m: som + fala + vibração + mensagem na tela | ✅ |
 | Histerese de saída em 1.250 m (evita alerta piscando) | ✅ |
 | Rota segura (folga 300 m / 1.000 m) e rota de fuga | ✅ |
-| SOS com 190/192/193/199, WhatsApp, Google Maps, cópia | ✅ |
+| SOS com emergência local (por país), WhatsApp, Google Maps, cópia | ✅ |
 | Detecção de queda (acelerômetro, 10 s para responder) | ✅ |
 | Reportar acidente no ponto atual | ✅ |
 | Importar zonas oficiais em GeoJSON | ✅ |
+| 3 idiomas (pt/en/es) + 11 países com fontes oficiais | ✅ |
+| Mapa local: rua / satélite / terreno | ✅ |
+| Câmeras públicas via GeoJSON (padrão OSIRIS) | ✅ |
 | Modo simulação de aproximação | ✅ |
 | Registro de eventos (log) e ajustes persistidos | ✅ |
 
 ## Arquitetura
 
 ```
-index.html        → estrutura e overlays (alerta, queda, SOS)
+index.html        → estrutura e overlays (alerta, queda, SOS, ajustes)
 css/styles.css    → tema escuro mobile-first, alto contraste
+js/i18n.js        → dicionário pt/en/es + tradução do DOM
+js/countries.js   → perfis de país: emergências, fontes oficiais, centros
 js/geo.js         → haversine, polígonos, distâncias até a borda
 js/zones.js       → tipos de zona + zonas demo + importação GeoJSON
 js/alerts.js      → sirene (WebAudio), fala (SpeechSynthesis), vibração
@@ -64,6 +87,7 @@ js/routing.js     → Nominatim (busca) + OSRM (rotas) + avaliação de folga
 js/fall.js        → detecção de queda (queda livre + impacto)
 js/app.js         → orquestração: localização → proximidade → alerta → rota
 vendor/leaflet/   → Leaflet local (sem CDN)
+test/i18n-check.mjs → consistência das chaves de tradução
 test/smoke.mjs    → teste de fumaça em jsdom
 docs/PROMPT-MELHORADO.md → engenharia de prompt deste projeto
 ```
