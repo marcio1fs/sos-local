@@ -180,15 +180,17 @@ function invalidateMap() {
   maybeInvalidate(el.clientWidth, el.clientHeight);
 }
 if (typeof ResizeObserver !== 'undefined') {
+  // Caminho principal: evento exato de mudança de tamanho — sem timers.
   const ro = new ResizeObserver((entries) => {
     const r = entries[entries.length - 1].contentRect;
     maybeInvalidate(r.width, r.height);
   });
   ro.observe(map.getContainer());
 } else {
+  // Navegadores sem ResizeObserver: rAF + timers de segurança.
   requestAnimationFrame(invalidateMap);
+  [500, 2000, 5000].forEach((ms) => setTimeout(invalidateMap, ms));
 }
-[500, 2000, 5000].forEach((ms) => setTimeout(invalidateMap, ms));
 window.addEventListener('resize', invalidateMap);
 window.addEventListener('load', invalidateMap);
 document.addEventListener('visibilitychange', () => {
@@ -396,7 +398,7 @@ function inIframe() {
   }
 }
 
-function startGeolocation() {
+async function startGeolocation() {
   if (geoStarted) return;
   geoStarted = true;
   if (!navigator.geolocation) {
@@ -405,6 +407,22 @@ function startGeolocation() {
     return;
   }
   setPill('warn', t('pill_locating'));
+
+  // Se a permissions policy (iframe) ou o usuário já negaram, NÃO chama a
+  // API — evita o warning "Permissions policy violation" no console.
+  if (navigator.permissions && navigator.permissions.query) {
+    try {
+      const st = await navigator.permissions.query({ name: 'geolocation' });
+      if (st.state === 'denied') {
+        const msg = inIframe() ? t('geo_err_iframe') : t('geo_err1');
+        setPill('err', t('pill_noloc'));
+        log(t('tag_gps'), msg);
+        toast(msg, 4200);
+        return;
+      }
+    } catch { /* API indisponível — tenta mesmo assim */ }
+  }
+
   try {
     geoWatchId = navigator.geolocation.watchPosition(
     (p) => {
