@@ -162,23 +162,33 @@ function switchBasemap(key) {
 }
 
 // O iframe do preview pode montar o layout DEPOIS do init (container 0×0 →
-// Leaflet em branco). Revalida o tamanho em vários momentos e ao redimensionar.
-// Size-guard: só chama invalidateSize (que força reflow) se o tamanho mudou.
+// Leaflet em branco). ResizeObserver avisa EXATAMENTE quando o container muda
+// de tamanho (sem leituras periódicas que forçam reflow); os timers/events
+// abaixo são apenas rede de segurança, com guard que ignora tamanhos iguais.
 let lastMapW = -1;
 let lastMapH = -1;
-function invalidateMap() {
+function maybeInvalidate(w, h) {
+  if (w > 0 && w === lastMapW && h === lastMapH) return;
+  lastMapW = w;
+  lastMapH = h;
   try {
-    const el = map.getContainer();
-    const w = el.clientWidth;
-    const h = el.clientHeight;
-    if (w > 0 && w === lastMapW && h === lastMapH) return;
-    lastMapW = w;
-    lastMapH = h;
     map.invalidateSize({ animate: false });
   } catch { /* ignora */ }
 }
-requestAnimationFrame(invalidateMap);
-[150, 500, 1500, 3500, 7000].forEach((ms) => setTimeout(invalidateMap, ms));
+function invalidateMap() {
+  const el = map.getContainer();
+  maybeInvalidate(el.clientWidth, el.clientHeight);
+}
+if (typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver((entries) => {
+    const r = entries[entries.length - 1].contentRect;
+    maybeInvalidate(r.width, r.height);
+  });
+  ro.observe(map.getContainer());
+} else {
+  requestAnimationFrame(invalidateMap);
+}
+[500, 2000, 5000].forEach((ms) => setTimeout(invalidateMap, ms));
 window.addEventListener('resize', invalidateMap);
 window.addEventListener('load', invalidateMap);
 document.addEventListener('visibilitychange', () => {
