@@ -1,0 +1,16 @@
+{
+  "name": "sos-local",
+  "version": "0.1.0",
+  "description": "App para segurança de pessoas — alertas de enchente, deslizamento, zonas de risco e detecção de queda",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "test": "node test/smoke.mjs"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

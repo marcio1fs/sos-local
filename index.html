@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1220" />
+  <meta name="description" content="SOS Local — alertas de enchente, deslizamento, zonas de risco, rota segura e detecção de queda." />
+  <title>SOS Local — Alerta de Risco e Segurança</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%9F%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="map" aria-label="Mapa de risco"></div>
+
+  <!-- Barra superior -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">🛟</span>
+      <div class="brand-text">
+        <strong>SOS Local</strong>
+        <small>alerta de risco em tempo real</small>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="gpsPill" class="pill" title="Status da localização">📍 localizando…</button>
+      <button id="soundBtn" class="pill pill-icon" title="Ativar alertas sonoros">🔇</button>
+    </div>
+  </header>
+
+  <!-- Aviso de dados demonstrativos -->
+  <div id="demoBanner" class="banner">
+    ⚠️ <strong>Dados demonstrativos.</strong> As zonas “(DEMO)” são exemplos. Importe dados oficiais em <em>Cuidados → Importar GeoJSON</em>.
+    <button id="bannerClose" class="banner-x" aria-label="Fechar aviso">×</button>
+  </div>
+
+  <!-- Filtros de camadas -->
+  <nav class="layerbar" id="layerBar" aria-label="Camadas de risco"></nav>
+
+  <!-- ALERTA DE PROXIMIDADE (1 km) -->
+  <div id="alertOverlay" class="overlay hidden" role="alertdialog" aria-modal="true">
+    <div class="overlay-card alert-card">
+      <div class="alert-icon">⚠️</div>
+      <h1>ZONA DE RISCO</h1>
+      <p class="alert-msg">Por favor, <strong>se afaste ou mude de rota</strong>.</p>
+      <p id="alertZone" class="alert-zone">—</p>
+      <p id="alertDist" class="alert-dist">—</p>
+      <div class="alert-actions">
+        <button id="alertRouteBtn" class="btn btn-primary">🗺️ Gerar nova rota segura</button>
+        <button id="alertMuteBtn" class="btn btn-ghost">🔕 Silenciar 30 s</button>
+        <button id="alertOkBtn" class="btn btn-ghost">Entendi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DETECÇÃO DE QUEDA -->
+  <div id="fallOverlay" class="overlay hidden" role="alertdialog" aria-modal="true">
+    <div class="overlay-card fall-card">
+      <div class="alert-icon">🧓</div>
+      <h1>QUEDA DETECTADA</h1>
+      <p class="alert-msg" id="fallText">Você caiu? O socorro será acionado em <strong id="fallCount">10</strong> s.</p>
+      <div class="alert-actions">
+        <button id="fallOkBtn" class="btn btn-success">✅ Estou bem</button>
+        <button id="fallSosBtn" class="btn btn-danger">🚨 Socorro agora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRMAÇÃO DE SOS -->
+  <div id="sosOverlay" class="overlay hidden" role="alertdialog" aria-modal="true">
+    <div class="overlay-card sos-card">
+      <div class="alert-icon">🚨</div>
+      <h1>PEDIR SOCORRO</h1>
+      <p id="sosCoord" class="sos-coord">—</p>
+      <p id="sosAcc" class="sos-acc">—</p>
+      <div class="sos-grid">
+        <a class="btn btn-call" href="tel:190">👮 Polícia <b>190</b></a>
+        <a class="btn btn-call" href="tel:192">🚑 SAMU <b>192</b></a>
+        <a class="btn btn-call" href="tel:193">🔥 Bombeiros <b>193</b></a>
+        <a class="btn btn-call" href="tel:199">🏗️ Defesa Civil <b>199</b></a>
+      </div>
+      <div class="alert-actions">
+        <button id="sosShareBtn" class="btn btn-primary">📤 Compartilhar minha localização</button>
+        <button id="sosCopyBtn" class="btn btn-ghost">📋 Copiar coordenadas</button>
+        <button id="sosMapsBtn" class="btn btn-ghost">🗺️ Abrir no Google Maps</button>
+        <button id="sosCloseBtn" class="btn btn-ghost">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Painel inferior -->
+  <div class="sheet" id="sheet">
+    <button class="sheet-grip" id="sheetGrip" aria-expanded="false">
+      <span class="grip-bar"></span>
+      <span id="sheetTitle">📍 Pronto — toque para abrir os controles</span>
+    </button>
+
+    <div class="tabs" id="tabs" role="tablist">
+      <button class="tab active" data-tab="rota" role="tab">🗺️ Rota</button>
+      <button class="tab" data-tab="sos" role="tab">🚨 SOS</button>
+      <button class="tab" data-tab="cuidados" role="tab">🧓 Cuidados</button>
+      <button class="tab" data-tab="ajuda" role="tab">ℹ️ Ajuda</button>
+    </div>
+
+    <div class="tab-panels">
+      <!-- ROTA -->
+      <section id="tab-rota" class="tab-panel active">
+        <div class="row">
+          <input id="destInput" type="text" placeholder="Para onde você vai? (endereço)" autocomplete="off" />
+          <button id="destSearchBtn" class="btn btn-primary btn-sm">Buscar</button>
+        </div>
+        <ul id="destResults" class="results hidden"></ul>
+        <div id="routeInfo" class="route-info hidden"></div>
+        <div class="btn-row">
+          <button id="traceSafeBtn" class="btn btn-primary">🛡️ Traçar rota segura</button>
+          <button id="escapeBtn" class="btn btn-warn">↩️ Rota de fuga (sair da zona)</button>
+          <button id="clearRouteBtn" class="btn btn-ghost btn-sm">Limpar rota</button>
+        </div>
+        <p class="hint">A rota segura evita as zonas ativas com folga mínima de 300 m (enchente/deslizamento) e 1 km (zona de alto risco).</p>
+      </section>
+
+      <!-- SOS -->
+      <section id="tab-sos" class="tab-panel">
+        <button id="sosBigBtn" class="sos-big">🚨<br>SOS</button>
+        <p class="hint center">Segure a calma: o botão abre os canais de socorro com sua localização exata.</p>
+        <div class="btn-row">
+          <button id="shareLocBtn" class="btn btn-primary">📤 Compartilhar localização</button>
+          <button id="accidentBtn" class="btn btn-warn">🚗 Reportar acidente aqui</button>
+        </div>
+        <div class="sos-mini">
+          <a class="btn btn-call" href="tel:190">190</a>
+          <a class="btn btn-call" href="tel:192">192</a>
+          <a class="btn btn-call" href="tel:193">193</a>
+          <a class="btn btn-call" href="tel:199">199</a>
+        </div>
+      </section>
+
+      <!-- CUIDADOS -->
+      <section id="tab-cuidados" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <span>🧓 Detecção de queda</span>
+            <label class="switch">
+              <input type="checkbox" id="fallToggle" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <p class="hint" id="fallStatus">Desligado. Requer celular com acelerômetro (HTTPS + permissão de movimento).</p>
+          <label class="field">
+            Sensibilidade
+            <select id="fallSens">
+              <option value="alta">Alta (só quedas violentas)</option>
+              <option value="media" selected>Média (recomendado)</option>
+              <option value="baixa">Baixa (detecta mais)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span>🔔 Alertas</span></div>
+          <label class="field field-inline">
+            <input type="checkbox" id="soundToggle" checked /> Alertas sonoros ativos
+          </label>
+          <label class="field field-inline">
+            <input type="checkbox" id="simBtn2" /> Modo simulação de aproximação
+          </label>
+          <p class="hint">A simulação aproxima seu marcador de uma zona de risco para demonstrar o alerta de 1 km.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span>📥 Dados de risco</span></div>
+          <label class="field">
+            Importar GeoJSON (enchente, deslizamento, crime, acidente)
+            <input type="file" id="geojsonInput" accept=".geojson,.json,application/geo+json,application/json" />
+          </label>
+          <p class="hint">Cada feature deve ter <code>properties.type</code> = flood | landslide | crime | accident. Aceita Polygon ou Point.</p>
+          <div class="btn-row">
+            <button id="resetDataBtn" class="btn btn-ghost btn-sm">Restaurar dados demo</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- AJUDA -->
+      <section id="tab-ajuda" class="tab-panel">
+        <div class="card">
+          <div class="card-head"><span>🧪 Como testar agora</span></div>
+          <ol class="steps">
+            <li>Toque em <strong>🔇 → 🔊</strong> no topo para ativar os alertas sonoros.</li>
+            <li>Abra <strong>🗺️ Rota</strong> e use <strong>↩️ Rota de fuga</strong>, ou</li>
+            <li>Ative <strong>Modo simulação</strong> em Cuidados e veja o alerta “ZONA DE RISCO” a 1 km com sirene e nova rota.</li>
+            <li>No celular: ligue o <strong>Detecção de queda</strong> e agite o aparelho (queda livre + impacto).</li>
+          </ol>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>📜 Registro de eventos</span></div>
+          <ul id="logList" class="log"><li class="log-empty">Nenhum evento ainda.</li></ul>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>🔒 Privacidade</span></div>
+          <p class="hint">
+            Sua localização fica <strong>apenas no seu aparelho</strong> — nada é enviado a servidores nossos (não existem).
+            Rotas/buscas usam serviços públicos OpenStreetMap. Em produção: termos de uso, LGPD, fontes oficiais de risco
+            e backend próprio para compartilhar alertas.
+          </p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
