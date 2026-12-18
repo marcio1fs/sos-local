@@ -163,8 +163,17 @@ function switchBasemap(key) {
 
 // O iframe do preview pode montar o layout DEPOIS do init (container 0×0 →
 // Leaflet em branco). Revalida o tamanho em vários momentos e ao redimensionar.
+// Size-guard: só chama invalidateSize (que força reflow) se o tamanho mudou.
+let lastMapW = -1;
+let lastMapH = -1;
 function invalidateMap() {
   try {
+    const el = map.getContainer();
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    if (w > 0 && w === lastMapW && h === lastMapH) return;
+    lastMapW = w;
+    lastMapH = h;
     map.invalidateSize({ animate: false });
   } catch { /* ignora */ }
 }
@@ -367,6 +376,16 @@ function applyPosition() {
 }
 
 let geoStarted = false;
+let geoWatchId = null;
+
+function inIframe() {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true; // acesso a top bloqueado ⇒ iframe cross-origin
+  }
+}
+
 function startGeolocation() {
   if (geoStarted) return;
   geoStarted = true;
@@ -376,7 +395,8 @@ function startGeolocation() {
     return;
   }
   setPill('warn', t('pill_locating'));
-  navigator.geolocation.watchPosition(
+  try {
+    geoWatchId = navigator.geolocation.watchPosition(
     (p) => {
       const first = !state.realPos;
       state.realPos = {
@@ -402,12 +422,19 @@ function startGeolocation() {
     },
     (err) => {
       const msgs = { 1: t('geo_err1'), 2: t('geo_err2'), 3: t('geo_err3') };
+      // Permissões de iframe (permissions policy) chegam como code 1 —
+      // distinguimos pelo contexto para dar uma instrução útil.
+      const msg = (err.code === 1 && inIframe()) ? t('geo_err_iframe') : (msgs[err.code] || t('geo_err_fb'));
       setPill('err', t('pill_noloc'));
-      log(t('tag_gps'), msgs[err.code] || t('geo_err_fb'));
-      toast(msgs[err.code] || t('geo_err_fb'), 3500);
+      log(t('tag_gps'), msg);
+      toast(msg, 4200);
     },
     { enableHighAccuracy: true, maximumAge: 4000, timeout: 15000 }
-  );
+    );
+  } catch {
+    setPill('err', t('pill_noloc'));
+    log(t('tag_gps'), t('geo_err_fb'));
+  }
 }
 
 // ---------------------------------------------------------------- proximidade + alerta
@@ -971,10 +998,19 @@ function bindUI() {
     saveSettings();
   };
 
-  // gps pill → centralizar
+  // gps pill → centralizar (ou nova tentativa de localização)
   $('gpsPill').onclick = () => {
-    if (state.position) map.setView([state.position.lat, state.position.lng], 16);
-    else startGeolocation();
+    if (state.position) {
+      map.setView([state.position.lat, state.position.lng], 16);
+      return;
+    }
+    // reinicia a busca (ex.: permissão negada/ bloqueada por iframe antes)
+    if (geoWatchId != null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(geoWatchId); } catch { /* ignora */ }
+      geoWatchId = null;
+      geoStarted = false;
+    }
+    startGeolocation();
   };
 
   // sheet + abas

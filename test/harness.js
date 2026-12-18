@@ -38,6 +38,17 @@ window.__smoke = (async () => {
     if (!document.querySelector('#logList li')) throw new Error('log vazio');
   });
 
+  // geolocalização negada → pill de erro + nova tentativa sem quebrar
+  t('geo negada mostra pill de erro e permite retry', () => {
+    const pill = document.getElementById('gpsPill');
+    if (!pill.textContent.includes('localização')) throw new Error('pill=' + pill.textContent);
+    document.getElementById('gpsPill').click(); // nova tentativa
+    if (!pill.textContent.includes('localização')) throw new Error('retry pill=' + pill.textContent);
+    if (!state.log.some((e) => e.msg.includes('Permissão de localização negada'))) {
+      throw new Error('log sem aviso de permissão');
+    }
+  });
+
   // 3) áudio desbloqueado pelo clique
   t('botão de som ativa áudio', () => {
     document.getElementById('soundBtn').click();
