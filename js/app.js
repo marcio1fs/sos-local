@@ -64,11 +64,8 @@ const MAP_STYLES = {
   street: {
     providers: [
       {
-        name: 'OpenStreetMap',
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        options: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
-      },
-      {
+        // CARTO primeiro: o tile server do OSM bloqueia apps no preview
+        // (política de uso dos servidores voluntários — http://osm.wiki/Blocked)
         name: 'CARTO',
         url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
         options: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap' },
@@ -77,6 +74,11 @@ const MAP_STYLES = {
         name: 'Esri',
         url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
         options: { maxZoom: 19, attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap' },
+      },
+      {
+        name: 'OpenStreetMap',
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        options: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
       },
     ],
   },
@@ -160,14 +162,35 @@ function switchBasemap(key) {
 }
 
 // O iframe do preview pode montar o layout DEPOIS do init (container 0×0 →
-// Leaflet em branco). Revalida o tamanho em vários momentos e ao redimensionar.
-function invalidateMap() {
+// Leaflet em branco). ResizeObserver avisa EXATAMENTE quando o container muda
+// de tamanho (sem leituras periódicas que forçam reflow); os timers/events
+// abaixo são apenas rede de segurança, com guard que ignora tamanhos iguais.
+let lastMapW = -1;
+let lastMapH = -1;
+function maybeInvalidate(w, h) {
+  if (w > 0 && w === lastMapW && h === lastMapH) return;
+  lastMapW = w;
+  lastMapH = h;
   try {
     map.invalidateSize({ animate: false });
   } catch { /* ignora */ }
 }
-requestAnimationFrame(invalidateMap);
-[150, 500, 1500, 3500, 7000].forEach((ms) => setTimeout(invalidateMap, ms));
+function invalidateMap() {
+  const el = map.getContainer();
+  maybeInvalidate(el.clientWidth, el.clientHeight);
+}
+if (typeof ResizeObserver !== 'undefined') {
+  // Caminho principal: evento exato de mudança de tamanho — sem timers.
+  const ro = new ResizeObserver((entries) => {
+    const r = entries[entries.length - 1].contentRect;
+    maybeInvalidate(r.width, r.height);
+  });
+  ro.observe(map.getContainer());
+} else {
+  // Navegadores sem ResizeObserver: rAF + timers de segurança.
+  requestAnimationFrame(invalidateMap);
+  [500, 2000, 5000].forEach((ms) => setTimeout(invalidateMap, ms));
+}
 window.addEventListener('resize', invalidateMap);
 window.addEventListener('load', invalidateMap);
 document.addEventListener('visibilitychange', () => {
@@ -365,7 +388,17 @@ function applyPosition() {
 }
 
 let geoStarted = false;
-function startGeolocation() {
+let geoWatchId = null;
+
+function inIframe() {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true; // acesso a top bloqueado ⇒ iframe cross-origin
+  }
+}
+
+async function startGeolocation() {
   if (geoStarted) return;
   geoStarted = true;
   if (!navigator.geolocation) {
@@ -374,7 +407,24 @@ function startGeolocation() {
     return;
   }
   setPill('warn', t('pill_locating'));
-  navigator.geolocation.watchPosition(
+
+  // Se a permissions policy (iframe) ou o usuário já negaram, NÃO chama a
+  // API — evita o warning "Permissions policy violation" no console.
+  if (navigator.permissions && navigator.permissions.query) {
+    try {
+      const st = await navigator.permissions.query({ name: 'geolocation' });
+      if (st.state === 'denied') {
+        const msg = inIframe() ? t('geo_err_iframe') : t('geo_err1');
+        setPill('err', t('pill_noloc'));
+        log(t('tag_gps'), msg);
+        toast(msg, 4200);
+        return;
+      }
+    } catch { /* API indisponível — tenta mesmo assim */ }
+  }
+
+  try {
+    geoWatchId = navigator.geolocation.watchPosition(
     (p) => {
       const first = !state.realPos;
       state.realPos = {
@@ -400,12 +450,19 @@ function startGeolocation() {
     },
     (err) => {
       const msgs = { 1: t('geo_err1'), 2: t('geo_err2'), 3: t('geo_err3') };
+      // Permissões de iframe (permissions policy) chegam como code 1 —
+      // distinguimos pelo contexto para dar uma instrução útil.
+      const msg = (err.code === 1 && inIframe()) ? t('geo_err_iframe') : (msgs[err.code] || t('geo_err_fb'));
       setPill('err', t('pill_noloc'));
-      log(t('tag_gps'), msgs[err.code] || t('geo_err_fb'));
-      toast(msgs[err.code] || t('geo_err_fb'), 3500);
+      log(t('tag_gps'), msg);
+      toast(msg, 4200);
     },
     { enableHighAccuracy: true, maximumAge: 4000, timeout: 15000 }
-  );
+    );
+  } catch {
+    setPill('err', t('pill_noloc'));
+    log(t('tag_gps'), t('geo_err_fb'));
+  }
 }
 
 // ---------------------------------------------------------------- proximidade + alerta
@@ -969,10 +1026,19 @@ function bindUI() {
     saveSettings();
   };
 
-  // gps pill → centralizar
+  // gps pill → centralizar (ou nova tentativa de localização)
   $('gpsPill').onclick = () => {
-    if (state.position) map.setView([state.position.lat, state.position.lng], 16);
-    else startGeolocation();
+    if (state.position) {
+      map.setView([state.position.lat, state.position.lng], 16);
+      return;
+    }
+    // reinicia a busca (ex.: permissão negada/ bloqueada por iframe antes)
+    if (geoWatchId != null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(geoWatchId); } catch { /* ignora */ }
+      geoWatchId = null;
+      geoStarted = false;
+    }
+    startGeolocation();
   };
 
   // sheet + abas

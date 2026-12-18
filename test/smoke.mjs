@@ -19,6 +19,18 @@ const { window } = dom;
 Object.defineProperty(window.navigator, 'language', { value: 'pt-BR', configurable: true });
 Object.defineProperty(window.navigator, 'languages', { value: ['pt-BR'], configurable: true });
 
+// Geolocalização: simula negação de permissão (como no preview em iframe)
+Object.defineProperty(window.navigator, 'geolocation', {
+  configurable: true,
+  value: {
+    watchPosition(_ok, err) {
+      if (err) err({ code: 1, message: 'denied' });
+      return 1;
+    },
+    clearWatch() {},
+  },
+});
+
 const pageErrors = [];
 window.addEventListener('error', (e) => pageErrors.push(String(e.message)));
 
