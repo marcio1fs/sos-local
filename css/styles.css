@@ -33,7 +33,13 @@ html, body {
   position: fixed;
   inset: 0;
   z-index: 0;
-  background: #0e1626;
+  /* Grade de fundo: garante uma superfície "de mapa" mesmo se os tiles
+     do provedor não carregarem (rede/CSP bloqueada). */
+  background-color: #0e1626;
+  background-image:
+    linear-gradient(rgba(71, 85, 130, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(71, 85, 130, 0.16) 1px, transparent 1px);
+  background-size: 44px 44px;
 }
 
 /* ---------- topo ---------- */

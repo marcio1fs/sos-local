@@ -45,11 +45,72 @@ const state = {
 
 // ---------------------------------------------------------------- mapa
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView(DEFAULT_CENTER, 13);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-}).addTo(map);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+// Basemap com cadeia de fallback: se um provedor de tiles falhar (bloqueio de
+// rede/CSP/preview), tenta o próximo automaticamente.
+const TILE_PROVIDERS = [
+  {
+    name: 'OpenStreetMap',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    options: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
+  },
+  {
+    name: 'CARTO',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+    options: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap' },
+  },
+  {
+    name: 'Esri',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    options: { maxZoom: 19, attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap' },
+  },
+];
+let basemapOk = false;
+let basemapWarned = false;
+
+function loadBasemap(i) {
+  const p = TILE_PROVIDERS[i];
+  let errors = 0;
+  const layer = L.tileLayer(p.url, p.options);
+  layer.on('tileload', () => {
+    if (!basemapOk) {
+      basemapOk = true;
+      log('mapa', `Basemap ${p.name} carregado`);
+    }
+  });
+  layer.on('tileerror', () => {
+    if (basemapOk) return;
+    errors++;
+    if (errors < 3) return;
+    if (i < TILE_PROVIDERS.length - 1) {
+      map.removeLayer(layer);
+      log('mapa', `${p.name} indisponível → tentando ${TILE_PROVIDERS[i + 1].name}`);
+      loadBasemap(i + 1);
+    } else if (!basemapWarned) {
+      basemapWarned = true;
+      log('mapa', 'Basemap sem conexão — zonas, marcador e rotas continuam visíveis');
+      toast('Mapa base indisponível — as zonas de risco continuam visíveis', 4200);
+    }
+  });
+  layer.addTo(map);
+}
+loadBasemap(0);
+
+// O iframe do preview pode montar o layout DEPOIS do init (container 0×0 →
+// Leaflet em branco). Revalida o tamanho em vários momentos e ao redimensionar.
+function invalidateMap() {
+  try {
+    map.invalidateSize({ animate: false });
+  } catch { /* ignora */ }
+}
+requestAnimationFrame(invalidateMap);
+[150, 500, 1500, 3500, 7000].forEach((ms) => setTimeout(invalidateMap, ms));
+window.addEventListener('resize', invalidateMap);
+window.addEventListener('load', invalidateMap);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) invalidateMap();
+});
 
 // ---------------------------------------------------------------- utilitários
 let toastTimer = null;
