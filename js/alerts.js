@@ -105,7 +105,9 @@ export function speak(text) {
 /** Vibração (suportada na maioria de navegadores Android). */
 export function vibrate(pattern) {
   try {
-    if (navigator.vibrate) navigator.vibrate(pattern);
+    if (!navigator.vibrate) return;
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    navigator.vibrate(pattern);
   } catch {
     /* silencioso */
   }
