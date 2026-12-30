@@ -30,9 +30,24 @@ window.__smoke = (async () => {
   });
 
   // 2) boot renderizou camadas e log
-  t('chips de camada renderizados (4)', () => {
+  t('chips de camada renderizados (5)', () => {
     const n = document.querySelectorAll('#layerBar .chip').length;
-    if (n !== 4) throw new Error('chips=' + n);
+    if (n !== 5) throw new Error('chips=' + n);
+  });
+  t('sem zonas DEMO fora da simulação', () => {
+    if (state.zones.some((z) => z.demo)) throw new Error('demo presente no boot');
+  });
+  await ta('alertas oficiais carregam (INMET + CEMADEN)', async () => {
+    for (let i = 0; i < 50 && !state.zones.some((z) => z.official); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const off = state.zones.filter((z) => z.official);
+    if (off.length !== 4) throw new Error('oficiais=' + off.length);
+    if (!off.some((z) => z.source === 'INMET')) throw new Error('sem INMET');
+    if (!off.some((z) => z.source === 'CEMADEN')) throw new Error('sem CEMADEN');
+    if (!document.getElementById('officialStatus').textContent.includes('INMET')) {
+      throw new Error('status oficial não renderizou');
+    }
   });
   t('log de eventos iniciado', () => {
     if (!document.querySelector('#logList li')) throw new Error('log vazio');
@@ -64,7 +79,14 @@ window.__smoke = (async () => {
 
   // 5) alerta de proximidade (≤ 1 km)
   t('alerta dispara a ≤ 1 km e expõe a mensagem', () => {
-    const zone = state.zones.find((z) => z.type === 'crime') || state.zones[0];
+    const c = initialCenter();
+    const zone = {
+      id: 'teste-proximidade', type: 'crime', name: 'Zona de teste', severity: 'alta',
+      lat: c[0], lng: c[1], radius: 300, ring: makeCircle(c[0], c[1], 300),
+      demo: false, source: 'teste',
+    };
+    state.zones.push(zone);
+    renderZones();
     state.realPos = { lat: zone.lat + 0.007, lng: zone.lng, acc: 20, simulated: false };
     state.sim = null;
     applyPosition();
@@ -125,12 +147,15 @@ window.__smoke = (async () => {
   });
 
   // 9) simulação de aproximação
-  t('simulação inicia e para', () => {
+  t('simulação inicia (com DEMO) e para (sem DEMO)', () => {
     toggleSimulation(true);
     if (!state.sim) throw new Error('sim não iniciou');
+    if (!state.zones.some((z) => z.demo)) throw new Error('demo ausente na simulação');
     if (!document.getElementById('simBtn2').checked) throw new Error('checkbox desmarcado');
     toggleSimulation(false);
     if (state.sim) throw new Error('sim não parou');
+    if (state.zones.some((z) => z.demo)) throw new Error('demo persistiu após simulação');
+    if (!state.zones.some((z) => z.official)) throw new Error('oficiais sumiram com a simulação');
   });
 
   // 10) internacionalização, país e mapa local
@@ -197,7 +222,7 @@ window.__smoke = (async () => {
   t('fora do raio não há alerta', () => {
     if (state.activeAlert) dismissAlert('teste');
     const c = initialCenter();
-    state.realPos = { lat: c[0] + 0.05, lng: c[1], acc: 30, simulated: false };
+    state.realPos = { lat: -25, lng: -38, acc: 30, simulated: false }; // oceano, longe das fixtures
     applyPosition();
     if (state.activeAlert) throw new Error('alerta indevido');
     if (!document.getElementById('alertOverlay').classList.contains('hidden')) {

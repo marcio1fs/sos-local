@@ -29,7 +29,7 @@ for (const m of html.matchAll(/data-i18n(?:-html|-ph)?="([^"]+)"/g)) {
 }
 
 // 3) chaves de zonas geradas dinamicamente (zone_{label|short}_{tipo})
-for (const type of ['flood', 'landslide', 'crime', 'accident']) {
+for (const type of ['flood', 'landslide', 'weather', 'crime', 'accident']) {
   for (const which of ['label', 'short']) {
     check(`zone_${which}_${type}`, 'zoneText dinâmico');
   }

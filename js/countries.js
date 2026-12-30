@@ -12,7 +12,7 @@ export const COUNTRIES = {
       { label: { pt: 'Bombeiros', en: 'Fire dept.', es: 'Bomberos' }, num: '193' },
       { label: { pt: 'Defesa Civil', en: 'Civil Defense', es: 'Defensa Civil' }, num: '199' },
     ],
-    sources: ['Defesa Civil Nacional', 'CEMADEN (inundações e deslizamentos)', 'Polícia Federal / polícias estaduais', 'SAMU 192'],
+    sources: ['INMET (avisos meteorológicos)', 'CEMADEN (inundações e deslizamentos)', 'Defesa Civil Nacional (SMS 40199)', 'Polícia Federal / polícias estaduais', 'SAMU 192'],
   },
   PT: {
     flag: '🇵🇹', name: 'Portugal', center: [38.7223, -9.1393],
