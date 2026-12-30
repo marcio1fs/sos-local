@@ -8,7 +8,7 @@ export const DICT = {
   // ------------------------------------------------------------ Português
   pt: {
     brand_sub: 'alerta de risco em tempo real',
-    banner_html: '🏛️ <strong>Alertas oficiais ao vivo</strong> do INMET e do CEMADEN (Brasil todo). Zonas “(DEMO)” só aparecem no modo simulação. Ausência de zona não garante ausência de risco — em emergência ligue 199/193.',
+    banner_html: '🏛️ <strong>Alertas oficiais ao vivo</strong> do INMET e do CEMADEN (Brasil todo). Ausência de zona não garante ausência de risco — em emergência ligue 199/193.',
     sheet_hint: '📍 Pronto — toque para abrir os controles',
     tab_route: '🗺️ Rota', tab_sos: '🚨 SOS', tab_care: '🧓 Cuidados', tab_settings: '⚙️ Ajustes', tab_help: 'ℹ️ Ajuda',
 
@@ -232,7 +232,7 @@ export const DICT = {
   // ------------------------------------------------------------ English
   en: {
     brand_sub: 'real-time risk alerts',
-    banner_html: '🏛️ <strong>Live official alerts</strong> from INMET and CEMADEN (all of Brazil). “(DEMO)” zones only appear in simulation mode. No zone does not mean no risk — in an emergency call 199/193.',
+    banner_html: '🏛️ <strong>Live official alerts</strong> from INMET and CEMADEN (all of Brazil). No zone does not mean no risk — in an emergency call 199/193.',
     sheet_hint: '📍 Ready — tap to open controls',
     tab_route: '🗺️ Route', tab_sos: '🚨 SOS', tab_care: '🧓 Care', tab_settings: '⚙️ Settings', tab_help: 'ℹ️ Help',
 
@@ -456,7 +456,7 @@ export const DICT = {
   // ------------------------------------------------------------ Español
   es: {
     brand_sub: 'alertas de riesgo en tiempo real',
-    banner_html: '🏛️ <strong>Alertas oficiales en vivo</strong> del INMET y del CEMADEN (todo Brasil). Las zonas “(DEMO)” solo aparecen en modo simulación. Sin zona no significa sin riesgo — en emergencia llama al 199/193.',
+    banner_html: '🏛️ <strong>Alertas oficiales en vivo</strong> del INMET y del CEMADEN (todo Brasil). Sin zona no significa sin riesgo — en emergencia llama al 199/193.',
     sheet_hint: '📍 Listo — toca para abrir los controles',
     tab_route: '🗺️ Ruta', tab_sos: '🚨 SOS', tab_care: '🧓 Cuidados', tab_settings: '⚙️ Ajustes', tab_help: 'ℹ️ Ayuda',
 
