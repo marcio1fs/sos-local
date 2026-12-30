@@ -1,0 +1,31 @@
+{
+ "alertas": [
+  {
+   "cod_alerta": 4069,
+   "datahoracriacao": "2026-12-25 08:52:51.224",
+   "ult_atualizacao": "2026-12-26 06:14:31.554",
+   "codibge": 4306601,
+   "evento": "Risco Hidrológico - Alto",
+   "nivel": "Alto",
+   "status": 1,
+   "uf": "RS",
+   "municipio": "DOM PEDRITO",
+   "latitude": -31.057355013631,
+   "longitude": -54.664933080761
+  },
+  {
+   "cod_alerta": 4083,
+   "datahoracriacao": "2026-12-27 21:26:09.251",
+   "ult_atualizacao": "2026-12-27 21:26:09.251",
+   "codibge": 4217808,
+   "evento": "Movimentos de Massa - Moderado",
+   "nivel": "Moderado",
+   "status": 1,
+   "uf": "SC",
+   "municipio": "TAIÓ",
+   "latitude": -27.078721851755,
+   "longitude": -50.092676088755
+  }
+ ],
+ "atualizado": "29-12-2026 10:33:01 UTC"
+}

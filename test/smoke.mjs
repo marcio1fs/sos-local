@@ -64,8 +64,13 @@ const cannedRoute = (coords) => ({
   }),
 });
 
+const inmetFixture = JSON.parse(readFileSync('test/fixtures/inmet-ativos.json', 'utf8'));
+const cemadenFixture = JSON.parse(readFileSync('test/fixtures/cemaden-alertas.json', 'utf8'));
 window.fetch = async (url) => {
   const u = String(url);
+  if (u.includes('/api/alertas')) {
+    return { ok: true, json: async () => ({ inmet: inmetFixture, cemaden: cemadenFixture, errors: {} }) };
+  }
   if (u.includes('router.project-osrm.org')) {
     // rota em linha reta origem→destino (2 pontos) para testar a folga real
     const m = u.match(/driving\/([-\d.]+),([-\d.]+)(?:;([-\d.]+),([-\d.]+))?/);
@@ -87,7 +92,7 @@ window.fetch = async (url) => {
 
 // ---- monta o código: leaflet (clássico) + app (ESM → concatenado) + harness ----
 const leafletSrc = readFileSync('vendor/leaflet/leaflet.js', 'utf8');
-const order = ['geo', 'i18n', 'countries', 'zones', 'alerts', 'routing', 'fall', 'app'];
+const order = ['geo', 'i18n', 'countries', 'zones', 'official', 'alerts', 'routing', 'fall', 'app'];
 const appSrc = order.map((n) => readFileSync(`js/${n}.js`, 'utf8')).join('\n;\n');
 const stripped = appSrc
   .replace(/^import[\s\S]*?from\s+'[^']+';\s*$/gm, '')
@@ -115,4 +120,5 @@ if (pageErrors.length) {
   for (const e of pageErrors) console.log('  - ' + e);
 }
 console.log(`\n${results.length - failed}/${results.length} testes passaram`);
-if (failed || pageErrors.length) process.exit(1);
+window.close();
+process.exit(failed || pageErrors.length ? 1 : 0);

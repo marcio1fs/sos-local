@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1220" />
   <meta name="description" content="SOS Local — multilingual risk alerts, safe routes and fall detection. Alertas de risco, rota segura e detecção de queda." />
+  <!-- CSP: só scripts/estilos próprios; tiles, rotas e fontes oficiais por https.
+       'unsafe-inline' em style é exigido pelo Leaflet (posiciona panes via style). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://apiprevmet3.inmet.gov.br https://nominatim.openstreetmap.org https://router.project-osrm.org; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <title>SOS Local — Alerta de Risco e Segurança</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%9F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
@@ -30,7 +33,7 @@
 
   <!-- Aviso de dados demonstrativos -->
   <div id="demoBanner" class="banner">
-    <span data-i18n-html="banner_html">⚠️ <strong>Dados demonstrativos.</strong> As zonas “(DEMO)” são exemplos. Importe dados oficiais de órgãos governamentais em <em>Ajustes → Importar zonas</em>.</span>
+    <span data-i18n-html="banner_html">🏛️ <strong>Alertas oficiais ao vivo</strong> do INMET e do CEMADEN (Brasil todo). Zonas “(DEMO)” só aparecem no modo simulação.</span>
     <button id="bannerClose" class="banner-x" aria-label="Fechar aviso">×</button>
   </div>
 
@@ -195,6 +198,15 @@
         </div>
 
         <div class="card">
+          <div class="card-head"><span data-i18n="official_head">🏛️ Alertas oficiais (INMET + CEMADEN)</span></div>
+          <p class="hint" data-i18n="official_hint">Avisos vigentes no Brasil todo, atualizados automaticamente a cada 15 min. Cada zona mostra fonte, emissão e validade.</p>
+          <p class="hint" id="officialStatus">—</p>
+          <div class="btn-row">
+            <button id="officialRefreshBtn" class="btn btn-primary btn-sm" data-i18n="btn_official_refresh">🔄 Atualizar alertas oficiais</button>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-head"><span data-i18n="cam_head">📹 Câmeras públicas</span></div>
           <p class="hint" data-i18n-html="cam_hint">Importe um GeoJSON de câmeras públicas (Point com <code>properties.name</code> e <code>properties.url</code>) — tráfego, estradas e webcams oficiais. Referência: o projeto OSIRIS agrega mais de 17 mil câmeras públicas do mundo em <a href="https://osirisai.live" target="_blank" rel="noopener">osirisai.live</a>.</p>
           <label class="field">
@@ -212,9 +224,9 @@
             <span data-i18n="zones_import_label">Importar zonas de risco (GeoJSON)</span>
             <input type="file" id="geojsonInput" accept=".geojson,.json,application/geo+json,application/json" />
           </label>
-          <p class="hint" data-i18n-html="geojson_hint">Cada feature deve ter <code>properties.type</code> = flood | landslide | crime | accident. Aceita Polygon ou Point.</p>
+          <p class="hint" data-i18n-html="geojson_hint">Cada feature deve ter <code>properties.type</code> = flood | landslide | weather | crime | accident. Aceita Polygon ou Point.</p>
           <div class="btn-row">
-            <button id="resetDataBtn" class="btn btn-ghost btn-sm" data-i18n="btn_reset_demo">Restaurar dados demo</button>
+            <button id="resetDataBtn" class="btn btn-ghost btn-sm" data-i18n="btn_reset_demo">Apagar dados locais (importados/reportados)</button>
           </div>
         </div>
 

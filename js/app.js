@@ -2,7 +2,7 @@
 // Fluxo: localização → zonas → proximidade (1 km) → alerta sonoro + nova rota.
 // Internacionalização (pt/en/es), perfis de país, mapa local e câmeras públicas.
 
-import { haversine, distanceToZone, makeCircle, fmtDist, fmtDur, bearingBetween, destinationPoint } from './geo.js';
+import { distanceToZone, makeCircle, fmtDist, fmtDur, bearingBetween, destinationPoint } from './geo.js';
 import { ZONE_TYPES, buildDemoZones, zonesFromGeoJSON } from './zones.js';
 import {
   unlockAudio, startSiren, stopSiren, muteFor, speak, vibrate,
@@ -14,6 +14,7 @@ import {
   t, setLang, getLang, detectLang, applyI18n, zoneText, sevText, speechLang, LANG_NAMES,
 } from './i18n.js';
 import { COUNTRIES, COUNTRY_ORDER, detectCountry } from './countries.js';
+import { fetchOfficialZones, isZoneActiveNow } from './official.js';
 
 const L = window.L;
 
@@ -23,9 +24,23 @@ const LS = {
   settings: 'sos.settings',
   userZones: 'sos.userZones',
   imported: 'sos.importedZones',
+  official: 'sos.officialZones',
 };
 
 const $ = (id) => document.getElementById(id);
+
+/** Escapa texto vindo de fontes/importação antes de ir para innerHTML/popup. */
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function safeHttpsUrl(u) {
+  try {
+    const url = new URL(String(u || ''));
+    return url.protocol === 'https:' ? url.href : null;
+  } catch { return null; }
+}
 
 // ---------------------------------------------------------------- estado
 const state = {
@@ -35,7 +50,9 @@ const state = {
   sim: null,
   zones: [],
   zoneCenter: null,    // centro usado na geração das zonas demo
-  layers: { flood: true, landslide: true, crime: true, accident: true },
+  layers: { flood: true, landslide: true, weather: true, crime: true, accident: true },
+  simMode: false,      // zonas (DEMO) só existem neste modo
+  officialMeta: null,  // {fetchedAt, sources, cached}
   zoneLayers: new Map(), // id → L.polygon
   cameraLayer: null,
   activeAlert: null,     // {zone, dist}
@@ -202,7 +219,7 @@ function renderLog() {
     return;
   }
   ul.innerHTML = state.log
-    .map((e) => `<li><span class="t">${e.t}</span><span><b>${e.tag}</b> ${e.msg}</span></li>`)
+    .map((e) => `<li><span class="t">${esc(e.t)}</span><span><b>${esc(e.tag)}</b> ${esc(e.msg)}</span></li>`)
     .join('');
 }
 
@@ -238,16 +255,60 @@ function loadSettings() {
 
 // ---------------------------------------------------------------- zonas
 function rebuildZones(center, keepExtras = true) {
-  for (const [, poly] of state.zoneLayers) map.removeLayer(poly);
-  state.zoneLayers.clear();
-
   const extras = keepExtras ? state.zones.filter((z) => z.source !== 'demo') : [];
   state.zoneCenter = center.slice();
-  state.zones = [...buildDemoZones(center), ...extras];
+  // Zonas (DEMO) só existem no modo simulação; fora dele, só dados reais
+  // (oficiais INMET/CEMADEN, importados ou reportados pelo usuário).
+  state.zones = [...(state.simMode ? buildDemoZones(center) : []), ...extras];
   renderZones();
 }
 
+/** Substitui as zonas de uma origem (oficial/importada) mantendo as demais. */
+function replaceZones(predicate, fresh) {
+  state.zones = [...state.zones.filter((z) => !predicate(z)), ...fresh];
+  renderZones();
+  if (state.position) checkProximity();
+}
+
+function fmtWhen(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString(getLang() === 'pt' ? 'pt-BR' : getLang(), {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function zonePopupHtml(z, type) {
+  const lines = [
+    `<b>${type.icon} ${esc(z.name)}</b>`,
+    `${t('popup_type')}: ${esc(zoneText(z.type, 'label'))}`,
+    `${t('popup_sev')}: ${esc(sevText(z.severity))}`,
+  ];
+  if (z.description) lines.push(esc(z.description));
+  if (z.municipal) lines.push(`<small>${t('popup_municipal')}</small>`);
+  const from = fmtWhen(z.validFrom);
+  const until = fmtWhen(z.validUntil);
+  if (from || until) lines.push(`<small>${t('popup_valid')}: ${esc(from || '—')} → ${esc(until || '—')}</small>`);
+  const issued = fmtWhen(z.updatedAt || z.issuedAt);
+  if (issued) lines.push(`<small>${t('popup_issued')}: ${esc(issued)}</small>`);
+  if (z.demo) {
+    lines.push(`<small>${t('popup_demo')}</small>`);
+  } else {
+    const url = safeHttpsUrl(z.sourceUrl);
+    const src = esc(z.source || 'importado');
+    lines.push(`<small>${t('popup_source')}: ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${src}</a>` : src}</small>`);
+  }
+  return lines.join('<br>');
+}
+
 function renderZones() {
+  // remove camadas de zonas que saíram (ex.: demo ao sair da simulação,
+  // alerta oficial encerrado numa atualização)
+  const alive = new Set(state.zones.map((z) => z.id));
+  for (const [id, poly] of state.zoneLayers) {
+    if (!alive.has(id)) { map.removeLayer(poly); state.zoneLayers.delete(id); }
+  }
   for (const z of state.zones) {
     if (state.zoneLayers.has(z.id)) continue;
     const type = ZONE_TYPES[z.type] || ZONE_TYPES.flood;
@@ -258,18 +319,13 @@ function renderZones() {
       fillOpacity: 0.22,
       dashArray: z.demo ? '6 6' : null,
     });
-    poly.bindTooltip(`${type.icon} ${z.name}`, {
+    poly.bindTooltip(`${type.icon} ${esc(z.name)}`, {
       permanent: true,
       direction: 'center',
       className: 'zone-label',
       sticky: false,
     });
-    poly.bindPopup(
-      `<b>${type.icon} ${z.name}</b><br>` +
-      `${t('popup_type')}: ${zoneText(z.type, 'label')}<br>` +
-      `${t('popup_sev')}: ${sevText(z.severity)}<br>` +
-      `<small>${z.demo ? t('popup_demo') : t('popup_source') + ': ' + (z.source || 'importado')}</small>`
-    );
+    poly.bindPopup(zonePopupHtml(z, type));
     if (state.layers[z.type] !== false) poly.addTo(map);
     state.zoneLayers.set(z.id, poly);
   }
@@ -317,6 +373,7 @@ function nearestZone(ref) {
   let bestD = Infinity;
   for (const z of state.zones) {
     if (state.layers[z.type] === false) continue;
+    if (z.official && !isZoneActiveNow(z)) continue;
     const d = distanceToZone(ref[0], ref[1], z.ring);
     if (d < bestD) { bestD = d; best = z; }
   }
@@ -383,18 +440,8 @@ function startGeolocation() {
         acc: p.coords.accuracy || 50,
         simulated: false,
       };
-      // Se o GPS real ficou longe do centro das zonas demo e não há dados
-      // importados, recria as zonas demo em volta da posição real.
       if (first) {
-        const center = state.zoneCenter || initialCenter();
-        const far = haversine(state.realPos.lat, state.realPos.lng, center[0], center[1]);
-        const hasExtra = state.zones.some((z) => z.source !== 'demo');
-        if (far > 6000 && !hasExtra) {
-          rebuildZones([state.realPos.lat, state.realPos.lng]);
-          log(t('tag_gps'), t('log_gps_far'));
-        } else {
-          log(t('tag_gps'), t('log_gps_ok', { n: Math.round(state.realPos.acc) }));
-        }
+        log(t('tag_gps'), t('log_gps_ok', { n: Math.round(state.realPos.acc) }));
       }
       applyPosition();
     },
@@ -475,8 +522,11 @@ function toggleSimulation(on) {
   if (on) {
     if (state.sim) return;
     const ref = state.realPos ? [state.realPos.lat, state.realPos.lng] : (state.zoneCenter || initialCenter());
-    const { zone } = nearestZone(ref);
-    if (!zone) { chk.checked = false; toast(t('toast_no_zones')); return; }
+    state.simMode = true;
+    rebuildZones(ref); // zonas (DEMO) só existem durante a simulação
+    const zone = state.zones.find((z) => z.demo && z.type === 'crime')
+      || state.zones.find((z) => z.demo);
+    if (!zone) { state.simMode = false; rebuildZones(ref); chk.checked = false; toast(t('toast_no_zones')); return; }
     const b = bearingBetween(ref[0], ref[1], zone.lat, zone.lng);
     const start = destinationPoint(zone.lat, zone.lng, (b + 180) % 360, zone.radius + 2500);
     state.sim = { zone, start, t0: Date.now(), dur: 15000, timer: null };
@@ -492,6 +542,8 @@ function toggleSimulation(on) {
     const wasZone = state.sim.zone.name;
     state.sim = null;
     state.simPos = null;
+    state.simMode = false;
+    rebuildZones(state.zoneCenter || initialCenter()); // remove as zonas (DEMO)
     chk.checked = false;
     applyPosition();
     log(t('tag_sim'), t('log_sim_stop', { z: wasZone }));
@@ -516,6 +568,8 @@ function tickSim() {
     clearInterval(s.timer);
     state.sim = null;
     state.simPos = null;
+    state.simMode = false;
+    rebuildZones(state.zoneCenter || initialCenter()); // remove as zonas (DEMO)
     $('simBtn2').checked = false;
     applyPosition();
     log(t('tag_sim'), t('log_sim_done'));
@@ -542,10 +596,10 @@ function renderRouteInfo(result, extra = '') {
     ? `<span class="route-badge safe">${t('badge_safe')}</span>`
     : `<span class="route-badge unsafe">${t('badge_warn')}</span>`;
   const clr = result.clearance
-    ? `<br><small>${t('clr_min', { d: fmtDist(result.clearance.minDist) })}${result.clearance.closest ? ` (${result.clearance.closest.name})` : ''}</small>`
+    ? `<br><small>${t('clr_min', { d: fmtDist(result.clearance.minDist) })}${result.clearance.closest ? ` (${esc(result.clearance.closest.name)})` : ''}</small>`
     : '';
   el.innerHTML =
-    `${badge}<b>${result.label}</b><br>` +
+    `${badge}<b>${esc(result.label)}</b><br>` +
     `🚗 ${fmtDist(result.route.distance)} · ⏱ ${fmtDur(result.route.duration)}` +
     clr + (extra ? `<br>${extra}` : '');
   state.route = result;
@@ -635,7 +689,7 @@ async function searchDestination() {
         $('destInput').value = r.name.split(',')[0];
         ul.classList.add('hidden');
         $('routeInfo').classList.remove('hidden');
-        $('routeInfo').innerHTML = `<span class="route-badge info">${t('badge_dest')}</span><b>${r.name}</b>`;
+        $('routeInfo').innerHTML = `<span class="route-badge info">${t('badge_dest')}</span><b>${esc(r.name)}</b>`;
         log(t('tag_route'), t('log_dest', { n: r.name.split(',')[0] }));
         toast(t('dest_set'));
       };
@@ -738,6 +792,79 @@ function loadUserZones() {
   } catch { /* ignora */ }
 }
 
+// ---------------------------------------------------------------- dados oficiais (INMET + CEMADEN)
+function renderOfficialStatus() {
+  const el = $('officialStatus');
+  if (!el) return;
+  const meta = state.officialMeta;
+  if (!meta) { el.textContent = t('official_never'); return; }
+  const d = fmtWhen(meta.fetchedAt) || meta.fetchedAt;
+  if (meta.cached) { el.textContent = t('official_cached', { d }); return; }
+  const failed = ['inmet', 'cemaden'].filter((k) => !meta.sources?.[k]?.ok);
+  el.textContent = failed.length
+    ? t('official_partial', { d, s: failed.map((k) => k.toUpperCase()).join(' + ') })
+    : t('official_updated', {
+        d,
+        i: meta.sources?.inmet?.count ?? 0,
+        c: meta.sources?.cemaden?.count ?? 0,
+      });
+}
+
+/** Restaura o último conjunto oficial salvo (offline não fica sem zonas). */
+function restoreOfficialCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS.official) || 'null');
+    if (raw && Array.isArray(raw.zones) && raw.zones.length) {
+      state.zones.push(...raw.zones);
+      state.officialMeta = { fetchedAt: raw.fetchedAt, sources: raw.sources, cached: true };
+      renderZones();
+      renderOfficialStatus();
+    }
+  } catch { /* cache inválido — busca na rede */ }
+}
+
+let officialTimer = null;
+async function loadOfficialZones(manual = false) {
+  if (state.country !== 'BR') return; // INMET/CEMADEN cobrem o Brasil
+  const btn = $('officialRefreshBtn');
+  if (manual && btn) btn.disabled = true;
+  if (!state.officialMeta) {
+    const el = $('officialStatus');
+    if (el) el.textContent = t('official_loading');
+  }
+  try {
+    const result = await fetchOfficialZones();
+    replaceZones((z) => z.official, result.zones);
+    state.officialMeta = { fetchedAt: result.fetchedAt, sources: result.sources, cached: false };
+    try {
+      localStorage.setItem(LS.official, JSON.stringify({
+        fetchedAt: result.fetchedAt, sources: result.sources, zones: result.zones,
+      }));
+    } catch { /* grande demais — fica só na sessão */ }
+    renderOfficialStatus();
+    log(t('tag_data'), t('log_official', {
+      n: result.zones.length,
+      i: result.sources.inmet.count,
+      c: result.sources.cemaden.count,
+    }));
+    if (manual) toast(t('toast_official_ok', { n: result.zones.length }));
+  } catch {
+    // Falha de rede NÃO apaga as zonas oficiais já carregadas/em cache.
+    renderOfficialStatus();
+    log(t('tag_data'), t('log_official_err'));
+    if (manual) toast(t('toast_official_err'), 4000);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function startOfficialRefresh() {
+  loadOfficialZones(false);
+  if (officialTimer) clearInterval(officialTimer);
+  officialTimer = setInterval(() => loadOfficialZones(false), 15 * 60 * 1000);
+  if (officialTimer && typeof officialTimer.unref === 'function') officialTimer.unref();
+}
+
 // ---------------------------------------------------------------- GeoJSON import
 async function importGeoJSON(file) {
   try {
@@ -745,12 +872,8 @@ async function importGeoJSON(file) {
     const fc = JSON.parse(text);
     const imported = zonesFromGeoJSON(fc);
     if (!imported.length) { toast(t('toast_geo_none')); return; }
-    for (const z of state.zones.filter((x) => x.source && x.source !== 'demo' && x.source !== 'usuário')) {
-      const poly = state.zoneLayers.get(z.id);
-      if (poly) { map.removeLayer(poly); state.zoneLayers.delete(z.id); }
-    }
-    state.zones = [...state.zones.filter((z) => z.source === 'demo' || z.source === 'usuário'), ...imported];
-    renderZones();
+    imported.forEach((z) => { z.imported = true; });
+    replaceZones((z) => z.imported, imported); // oficiais/demo/usuário ficam
     try {
       localStorage.setItem(LS.imported, text.slice(0, 400000));
     } catch { /* grande demais — fica só na sessão */ }
@@ -778,12 +901,12 @@ async function importCameras(file) {
     for (const f of feats) {
       const [lng, lat] = f.geometry.coordinates;
       const p = f.properties || {};
-      const name = p.name || p.nome || t('cam_default');
-      const url = p.url || p.link || '';
+      const name = String(p.name || p.nome || t('cam_default')).slice(0, 120);
+      const url = safeHttpsUrl(p.url || p.link || '');
       const m = L.marker([lat, lng], {
         icon: L.divIcon({ className: 'cam-marker', html: '📷', iconSize: [22, 22] }),
       });
-      m.bindPopup(`<b>📷 ${name}</b>${url ? `<br><a href="${url}" target="_blank" rel="noopener">${t('cam_open')}</a>` : ''}`);
+      m.bindPopup(`<b>📷 ${esc(name)}</b>${url ? `<br><a href="${esc(url)}" target="_blank" rel="noopener">${t('cam_open')}</a>` : ''}`);
       m.addTo(state.cameraLayer);
       n++;
     }
@@ -874,7 +997,7 @@ function renderCalls() {
 
 function renderSources() {
   const p = COUNTRIES[state.country] || COUNTRIES.BR;
-  $('sourcesList').innerHTML = p.sources.map((s) => `<li>${p.flag} ${s}</li>`).join('');
+  $('sourcesList').innerHTML = p.sources.map((s) => `<li>${esc(p.flag)} ${esc(s)}</li>`).join('');
 }
 
 function renderCountryOptions() {
@@ -895,6 +1018,7 @@ function onLanguageChange(langCode) {
   renderChips();
   renderCalls();
   renderSources();
+  renderOfficialStatus();
   updateFallStatus();
   renderLog();
   // botões com rótulo ocioso restaurados
@@ -915,6 +1039,14 @@ function onCountryChange(code) {
   state.country = code;
   renderCalls();
   renderSources();
+  if (code === 'BR') {
+    startOfficialRefresh();
+  } else {
+    // INMET/CEMADEN são do Brasil: fora dele, não mostrar zona oficial brasileira
+    replaceZones((z) => z.official, []);
+    state.officialMeta = null;
+    renderOfficialStatus();
+  }
   if (!state.realPos) {
     rebuildZones(initialCenter());
     map.setView(initialCenter(), 12);
@@ -1049,13 +1181,15 @@ function bindUI() {
     e.target.value = '';
   };
   $('clearCamerasBtn').onclick = clearCameras;
+  $('officialRefreshBtn').onclick = () => loadOfficialZones(true);
   $('resetDataBtn').onclick = () => {
     try {
       localStorage.removeItem(LS.userZones);
       localStorage.removeItem(LS.imported);
     } catch { /* */ }
     clearRoute();
-    rebuildZones(state.realPos ? [state.realPos.lat, state.realPos.lng] : initialCenter(), false);
+    state.zones = state.zones.filter((z) => z.official || z.demo);
+    renderZones();
     toast(t('toast_reset'));
     log(t('tag_data'), t('log_reset'));
   };
@@ -1083,6 +1217,7 @@ function boot() {
   rebuildZones(center0, false);
   if (!state.realPos) map.setView(center0, 12);
   loadUserZones();
+  restoreOfficialCache();
   renderZones();
   renderCountryOptions();
   renderCalls();
@@ -1100,6 +1235,7 @@ function boot() {
     const raw = localStorage.getItem(LS.imported);
     if (raw) {
       const imported = zonesFromGeoJSON(JSON.parse(raw));
+      imported.forEach((z) => { z.imported = true; });
       if (imported.length) {
         state.zones.push(...imported);
         renderZones();
@@ -1108,6 +1244,8 @@ function boot() {
     }
   } catch { /* */ }
 
+  renderOfficialStatus();
+  startOfficialRefresh();
   log(t('tag_app'), t('log_app'));
   toast(t('toast_boot'), 4200);
 }

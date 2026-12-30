@@ -1,7 +1,7 @@
 // zones.js — tipos de zona de risco + dados de demonstração
-// IMPORTANTE: as zonas "(DEMO)" são exemplos sintéticos para testar o app.
-// Em produção, carregue dados oficiais (defesa civil, IPP/ISP, bairros com
-// relatos verificados) via Config → Importar GeoJSON (botão em Cuidados).
+// IMPORTANTE: as zonas "(DEMO)" são exemplos sintéticos e só aparecem no
+// modo simulação. Fora dele, as zonas vêm das fontes oficiais (INMET e
+// CEMADEN, ver js/official.js) ou de GeoJSON importado pelo usuário.
 
 import { makeCircle, offsetPoint } from './geo.js';
 
@@ -29,6 +29,14 @@ export const ZONE_TYPES = {
     fill: '#ef444433',
     icon: '🚨',
     clearance: 1000, // maior folga: alerta a 1 km conforme regra do app
+  },
+  weather: {
+    label: 'Clima severo (aviso oficial)',
+    short: 'Clima',
+    color: '#eab308',
+    fill: '#eab30833',
+    icon: '⛈️',
+    clearance: 300,
   },
   accident: {
     label: 'Acidente na via',
@@ -66,6 +74,7 @@ export function zonesFromGeoJSON(fc) {
     deslizamento: 'landslide', encosta: 'landslide', landslide: 'landslide',
     crime: 'crime', risco: 'crime', organizado: 'crime',
     acidente: 'accident', accident: 'accident',
+    clima: 'weather', tempo: 'weather', weather: 'weather', tempestade: 'weather',
   };
   (fc.features || []).forEach((f, i) => {
     const p = f.properties || {};
@@ -93,12 +102,13 @@ export function zonesFromGeoJSON(fc) {
     out.push({
       id: p.id || `geo-${i}`,
       type,
-      name: p.name || p.nome || `${ZONE_TYPES[type].label} (importado)`,
+      name: String(p.name || p.nome || `${ZONE_TYPES[type].label} (importado)`).slice(0, 160),
       severity: p.severity || p.gravidade || 'alta',
       lat, lng, radius,
       ring,
       demo: false,
-      source: p.source || 'geojson',
+      source: String(p.source || 'geojson').slice(0, 80),
+      description: String(p.description || p.descricao || '').slice(0, 600),
     });
   });
   return out;
